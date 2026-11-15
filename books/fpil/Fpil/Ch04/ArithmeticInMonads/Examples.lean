@@ -67,6 +67,149 @@ inductive CanFail where
   | div
   deriving DecidableEq
 
+inductive Many (α : Type) where
+  | none
+  | more (a : α) (s : Unit → Many α)
+
+def Many.map (f : α → β) : Many α → Many β
+  | none => none
+  | more x xs => more (f x) fun () => map f (xs ())
+
+instance : Functor Many where
+  map := Many.map
+
+def Many.one (x : α) : Many α := more x (fun () => none)
+
+def Many.union : Many α → Many α → Many α
+  | none, ys => ys
+  | more x xs, ys =>
+    let xs := xs ()
+    more x fun () => xs.union ys
+
+def Many.seq (f : Many (α → β)) (x : Unit → Many α) : Many β :=
+  match f with
+  | none => none
+  | more f fs =>
+    (f <$> x ()).union ((fs ()).seq x)
+
+instance : Applicative Many where
+  pure := Many.one
+  seq := Many.seq
+
+def Many.bind (x : Many α) (f : α → Many β) : Many β :=
+  match x with
+  | none => none
+  | more x xs => (f x).union ((xs ()).bind f)
+
+instance : Monad Many where
+  bind := Many.bind
+
+def Many.fromList : List α → Many α
+  | [] => none
+  | x :: xs => more x fun () => fromList xs
+
+def Many.take : Nat → Many α → List α
+  | 0, _ => []
+  | _, none => []
+  | n + 1, more x xs => x :: (xs ()).take n
+
+def Many.takeAll : Many α → List α
+  | none => []
+  | more x xs => x :: (xs ()).takeAll
+
+#guard (Many.fromList ([(· + 1), (· * 2)] : List (Nat → Nat)) <*> Many.fromList [1, 2, 3]).takeAll
+    = [2, 3, 4, 2, 4, 6]
+
+example : Many.map id (Many.one 42) = Many.one 42 := rfl
+
+theorem Many.id_map (x : Many α) : map id x = x :=
+  match x with
+  | none => rfl
+  | more x xs =>
+    have h : map id (xs ()) = xs () := id_map (xs ())
+    show map id (more x xs) = more x xs from
+      calc map id (more x xs) = more (id x) (fun () => map id (xs ())) := rfl
+      _ = more x (fun () => map id (xs ())) := rfl
+      _ = more x (fun () => xs ()) := congrArg (fun f => more x (fun () => f)) h
+
+theorem Many.comp_map (g : α → β) (h : β → γ) (x : Many α) : (h ∘ g) <$> x = h <$> g <$> x :=
+  match x with
+  | none => rfl
+  | more x xs =>
+    have h1 : (h ∘ g) <$> (xs ()) = h <$> g <$> (xs ()) := comp_map g h (xs ())
+    calc (h ∘ g) <$> (more x xs) = more ((h ∘ g) x) (fun () => (h ∘ g) <$> (xs ())) := rfl
+    _ = more (h (g x)) (fun () => (h ∘ g) <$> (xs ())) := rfl
+    _ = more (h (g x)) (fun () => h <$> g <$> (xs ())) := congrArg (fun f => more (h (g x)) (fun () => f)) h1
+
+instance : LawfulFunctor Many where
+  map_const := rfl
+  id_map := Many.id_map
+  comp_map := Many.comp_map
+
+theorem Many.seqLeft_eq (x : Many α) (y : Many β) : x <* y = Function.const β <$> x <*> y :=
+  match x, y with
+  | none, _ => rfl
+  | _, none => rfl
+  | more x xs, more y ys =>
+    have h1 : xs () <* more y ys = Function.const β <$> xs () <*> more y ys := seqLeft_eq (xs ()) (more y ys)
+    show more x xs <* more y ys = Function.const β <$> (more x xs) <*> more y ys from
+      calc more x xs <* more y ys = (Function.const β x <$> more y ys).union (xs () <* more y ys) := rfl
+      _ = (Function.const β x <$> more y ys).union (Function.const β <$> xs () <*> more y ys) := congrArg (fun f => (Function.const β x <$> more y ys).union f) h1
+
+theorem Many.seqRight_eq (x : Many α) (y : Many β) : x *> y = Function.const α id <$> x <*> y :=
+  match x, y with
+  | none, _ => rfl
+  | _, none => rfl
+  | more x xs, more y ys =>
+    have h1 : xs () *> more y ys = Function.const α id <$> xs () <*> more y ys := seqRight_eq (xs ()) (more y ys)
+    show more x xs *> more y ys = Function.const α id <$> (more x xs) <*> more y ys from
+      calc more x xs *> more y ys = (Function.const α id x <$> more y ys).union (xs () *> more y ys) := rfl
+      _ = (Function.const α id x <$> more y ys).union (Function.const α id <$> xs () <*> more y ys) := congrArg (fun f => (Function.const α id x <$> more y ys).union f) h1
+
+theorem Many.pure_seq (g : α → β) (x : Many α) : pure g <*> x = g <$> x :=
+  match x with
+  | none => rfl
+  | more x xs =>
+    have h1 : pure g <*> xs () = g <$> xs () := pure_seq g (xs ())
+    show pure g <*> more x xs = g <$> more x xs from
+      calc pure g <*> more x xs = more (g x) (fun () => pure g <*> xs ()) := rfl
+      _ = more (g x) (fun () => g <$> xs ()) := congrArg (fun f => more (g x) (fun () => f)) h1
+      _ = g <$> more x xs := rfl
+
+theorem Many.map_pure (g : α → β) (x : α) : g <$> (pure x : Many α) = pure (g x) :=
+  have h1 : pure x = more x (fun () => none) := rfl
+  congrArg (fun f => g <$> f) h1
+
+theorem Many.seq_pure (g : Many (α → β)) (x : α) :
+    g <*> pure x = (fun h => h x) <$> g :=
+  match g with
+  | none => rfl
+  | more g gs =>
+    have h1 : pure x = more x (fun () => none) := rfl
+    have h2 : gs () <*> pure x = (fun h => h x) <$> gs () := seq_pure (gs ()) x
+    show more g gs <*> pure x = (fun h => h x) <$> more g gs from
+      calc more g gs <*> pure x = (g <$> pure x : Many β).union (gs () <*> pure x) := rfl
+      _ = (g <$> more x (fun () => none)).union (gs () <*> pure x) := congrArg (fun f => (g <$> f).union (gs () <*> pure x)) h1
+      _ = more (g x) (fun () => gs () <*> pure x) := rfl
+      _ = more (g x) (fun () => (fun h => h x) <$> gs ()) := congrArg (fun f => more (g x) (fun () => f)) h2
+
+theorem Many.seq_assoc (x : Many α) (g : Many (α → β)) (h : Many (β → γ)) :
+    h <*> (g <*> x) = Function.comp <$> h <*> g <*> x :=
+  match x, g, h with
+  | none, _, _ => by
+      sorry
+  | _, none, _ => sorry
+  | _, _, none => rfl
+  | more x xs, more g gs, more h hs => sorry
+
+instance : LawfulApplicative Many where
+  seqLeft_eq := Many.seqLeft_eq
+  seqRight_eq := Many.seqRight_eq
+  pure_seq := Many.pure_seq
+  map_pure := Many.map_pure
+  seq_pure := Many.seq_pure
+  seq_assoc := Many.seq_assoc
+
 def divOption : CanFail → Int → Int → Option Int
   | .div, _, 0 => none
   | .div, x, y => pure (x / y)
