@@ -193,6 +193,7 @@ theorem Many.seq_pure (g : Many (α → β)) (x : α) :
       _ = more (g x) (fun () => gs () <*> pure x) := rfl
       _ = more (g x) (fun () => (fun h => h x) <$> gs ()) := congrArg (fun f => more (g x) (fun () => f)) h2
 
+/-
 theorem Many.seq_assoc (x : Many α) (g : Many (α → β)) (h : Many (β → γ)) :
     h <*> (g <*> x) = Function.comp <$> h <*> g <*> x :=
   match x, g, h with
@@ -201,6 +202,62 @@ theorem Many.seq_assoc (x : Many α) (g : Many (α → β)) (h : Many (β → γ
   | _, none, _ => sorry
   | _, _, none => rfl
   | more x xs, more g gs, more h hs => sorry
+-/
+
+theorem Many.union_assoc (a b c : Many α) : (a.union b).union c = a.union (b.union c) :=
+  match a with
+  | none => rfl
+  | more x xs =>
+    have h1 : ((xs ()).union b).union c = (xs ()).union (b.union c) := union_assoc (xs ()) b c
+    show more x (fun () => ((xs ()).union b).union c) = more x (fun () => (xs ()).union (b.union c)) from
+      congrArg (fun f => more x (fun () => f)) h1
+
+theorem Many.map_union (f : α → β) (a b : Many α) :
+    f <$> a.union b = (f <$> a).union (f <$> b) :=
+  match a with
+  | none => rfl
+  | more x xs =>
+    have h1 : f <$> (xs ()).union b = (f <$> xs ()).union (f <$> b) := map_union f (xs ()) b
+    show more (f x) (fun () => f <$> (xs ()).union b) = more (f x) (fun () => (f <$> xs ()).union (f <$> b)) from
+      congrArg (fun t => more (f x) (fun () => t)) h1
+
+theorem Many.union_seq (a b : Many (α → β)) (x : Many α) :
+    a.union b <*> x = (a <*> x).union (b <*> x) :=
+  match a with
+  | none => rfl
+  | more f fs =>
+    have h1 : (fs ()).union b <*> x = (fs () <*> x).union (b <*> x) := union_seq (fs ()) b x
+    calc (more f fs).union b <*> x = (f <$> x).union ((fs ()).union b <*> x) := rfl
+    _ = (f <$> x).union ((fs () <*> x).union (b <*> x)) := congrArg (fun t => (f <$> x).union t) h1
+    _ = ((f <$> x).union (fs () <*> x)).union (b <*> x) := (union_assoc _ _ _).symm
+    _ = (more f fs <*> x).union (b <*> x) := rfl
+
+theorem Many.map_seq (f : β → γ) (g : Many (α → β)) (x : Many α) :
+    f <$> (g <*> x) = (f ∘ ·) <$> g <*> x :=
+  match g with
+  | none => rfl
+  | more g gs =>
+    have h1 : f <$> (gs () <*> x) = (f ∘ ·) <$> gs () <*> x := map_seq f (gs ()) x
+    calc f <$> (more g gs <*> x) = f <$> (g <$> x).union (gs () <*> x) := rfl
+    _ = (f <$> g <$> x).union (f <$> (gs () <*> x)) := map_union _ _ _
+    _ = ((f ∘ g) <$> x).union (f <$> (gs () <*> x)) :=
+      congrArg (fun t => t.union (f <$> (gs () <*> x))) (Many.comp_map g f x).symm
+    _ = ((f ∘ g) <$> x).union ((f ∘ ·) <$> gs () <*> x) := congrArg (fun t => ((f ∘ g) <$> x).union t) h1
+    _ = (f ∘ ·) <$> more g gs <*> x := rfl
+
+theorem Many.seq_assoc (x : Many α) (g : Many (α → β)) (h : Many (β → γ)) :
+    h <*> (g <*> x) = Function.comp <$> h <*> g <*> x :=
+  match h with
+  | none => rfl
+  | more h hs =>
+    have h1 : hs () <*> (g <*> x) = Function.comp <$> hs () <*> g <*> x := seq_assoc x g (hs ())
+    calc more h hs <*> (g <*> x) = (h <$> (g <*> x)).union (hs () <*> (g <*> x)) := rfl
+    _ = ((h ∘ ·) <$> g <*> x).union (hs () <*> (g <*> x)) :=
+      congrArg (fun t => t.union (hs () <*> (g <*> x))) (map_seq h g x)
+    _ = ((h ∘ ·) <$> g <*> x).union (Function.comp <$> hs () <*> g <*> x) :=
+      congrArg (fun t => ((h ∘ ·) <$> g <*> x).union t) h1
+    _ = ((h ∘ ·) <$> g).union (Function.comp <$> hs () <*> g) <*> x := (union_seq _ _ _).symm
+    _ = Function.comp <$> more h hs <*> g <*> x := rfl
 
 instance : LawfulApplicative Many where
   seqLeft_eq := Many.seqLeft_eq
