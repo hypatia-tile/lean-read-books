@@ -11,6 +11,82 @@ Check the monad contract for `State σ` and `Except ε`.
 -/
 namespace «4.3. Example: Arithmetic in Monads».Exercises.CheckingContracts
 
+def State (σ : Type) (α : Type) : Type := σ → σ × α
+
+def State.map (f : α → β) (s : State σ α) : State σ β :=
+  fun st => let (st, a) := s st; (st, f a)
+
+instance : Functor (State σ) where
+  map := State.map
+
+def State.pure (x : α) : State σ α :=
+  fun st => (st, x)
+
+def State.seq (f : State σ (α → β)) (s : Unit → State σ α) : State σ β :=
+  fun st => let (st, f) := f st; let (st, s) := s () st; (st, f s)
+
+instance : Applicative (State σ) where
+  pure := State.pure
+  seq := State.seq
+
+def State.bind (s : State σ α) (f : α → State σ β) : State σ β :=
+  fun st => let (st, s) := s st; f s st
+
+instance : Monad (State σ) where
+  bind := State.bind
+
+theorem State.id_map (x : State σ α) : id <$> x = x := rfl
+
+theorem State.comp_map (g : α → β) (h : β → γ) (x : State σ α) :
+    (h ∘ g) <$> x = h <$> g <$> x := by rfl
+
+instance : LawfulFunctor (State σ) where
+  map_const := rfl
+  id_map := State.id_map
+  comp_map := State.comp_map
+
+theorem State.seqLeft_eq (x : State σ α) (y : State σ β) : x <* y = Function.const β <$> x <*> y := rfl
+
+theorem State.seqRight_eq (x : State σ α) (y : State σ β) : x *> y = Function.const α id <$> x <*> y := rfl
+
+theorem State.pure_seq (g : α → β) (x : State σ α) : pure g <*> x = g <$> x := rfl
+
+theorem State.map_pure (g : α → β) (x : α) : g <$> (pure x : State σ α) = pure (g x) := rfl
+
+theorem State.seq_pure (g : State σ (α → β)) (x : α) : g <*> pure x = (fun h => h x) <$> g := rfl
+
+theorem State.seq_assoc (x : State σ α) (g : State σ (α → β)) (h : State σ (β → γ)) : h <*> (g <*> x) = Function.comp <$> h <*> g <*> x := rfl
+
+instance : LawfulApplicative (State σ) where
+  seqLeft_eq := State.seqLeft_eq
+  seqRight_eq := State.seqRight_eq
+  pure_seq := State.pure_seq
+  map_pure := State.map_pure
+  seq_pure := State.seq_pure
+  seq_assoc := State.seq_assoc
+
+theorem State.bind_pure_comp (f : α → β) (x : State σ α) : (do let a ← x; pure (f a)) = f <$> x := rfl
+
+theorem State.bind_map (f : State σ (α → β)) (x : State σ α) : (do let x_1 ← f; x_1 <$> x) = f <*> x := rfl
+
+theorem State.pure_bind (x : α) (f : α → State σ β) : pure x >>= f = f x := rfl
+
+theorem State.bind_assoc (x : State σ α) (f : α → State σ β) (g : β → State σ γ) : x >>= f >>= g = x >>= fun x => f x >>= g := rfl
+
+/--
+info: theorem LawfulMonad.bind_assoc.{u, v} : ∀ {m : Type u → Type v} {inst : Monad m} [self : LawfulMonad m] {α β γ : Type u}
+  (x : m α) (f : α → m β) (g : β → m γ), x >>= f >>= g = x >>= fun x => f x >>= g :=
+fun m {inst} [self : LawfulMonad m] => self.5
+-/
+#guard_msgs in
+#print LawfulMonad.bind_assoc
+
+instance : LawfulMonad (State σ) where
+  bind_pure_comp := State.bind_pure_comp
+  bind_map := State.bind_map
+  pure_bind := State.pure_bind
+  bind_assoc := State.bind_assoc
+
 inductive Except (ε : Type) (α : Type) where
   | error (e : ε)
   | ok (a : α)
