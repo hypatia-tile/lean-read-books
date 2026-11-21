@@ -71,6 +71,13 @@ inductive Many (α : Type) where
   | none
   | more (a : α) (s : Unit → Many α)
 
+def Many.toList : Many α → List α
+  | none => []
+  | more x xs => x :: (xs ()).toList
+
+instance [ToString α] : ToString (Many α) where
+  toString x := x.toList.toString
+
 def Many.map (f : α → β) : Many α → Many β
   | none => none
   | more x xs => more (f x) fun () => map f (xs ())
@@ -290,6 +297,97 @@ open Expr Prim in
 /-- info: -9 -/
 #guard_msgs in
 #eval evaluateM (m := Id) applyEmpty (prim plus (const 5) (const (-14)))
+
+def addsTo (goal : Nat) : List Nat → Many (List Nat)
+  | [] =>
+    if goal = 0 then
+      pure []
+    else .none
+  | x :: xs =>
+    if x > goal then
+      addsTo goal xs
+    else
+      (addsTo goal xs).union
+      (addsTo (goal - 1) xs >>= fun answer =>
+        pure (x :: answer))
+
+def printList [ToString α] : List α → IO Unit
+  | [] => pure ()
+  | x :: xs => do
+    IO.println x
+    printList xs
+
+
+#eval printList (addsTo 15 [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).takeAll
+
+inductive NeedsSearch where
+  | div
+  | choose
+
+def applySearch : NeedsSearch → Int → Int → Many Int
+  | .choose, x, y =>
+    .fromList [x, y]
+  | .div, x, y =>
+    if y == 0 then
+      .none
+    else .one (x / y)
+
+open Expr Prim NeedsSearch in
+/-- info: [3, 6] -/
+#guard_msgs in
+#eval
+ (evaluateM applySearch
+   (prim plus (const 1)
+      (prim (other choose) (const 2)
+      (const 5)))).takeAll
+
+open Expr Prim NeedsSearch in
+/-- info: [] -/
+#guard_msgs in
+#eval
+  (evaluateM applySearch
+    (prim plus (const 1)
+      (prim (other div) (const 2)
+        (const 0)))).takeAll
+
+open Expr Prim NeedsSearch in
+/-- info: [9] -/
+#guard_msgs in
+#eval
+  (evaluateM applySearch
+    (prim (other div) (const 90)
+      (prim plus (prim (other choose) (const (-5)) (const 5))
+        (const 5)))).takeAll
+
+def Reader (ρ : Type) (α : Type) : Type := ρ → α
+def read : Reader ρ ρ := fun env => env
+def Reader.pure (x : α) : Reader ρ α := fun _ => x
+def Reader.bind (result : Reader ρ α) (next : α → Reader ρ β) : Reader ρ β :=
+  fun env => next (result env) env
+
+instance : Monad (Reader ρ) where
+  pure := Reader.pure
+  bind := Reader.bind
+
+abbrev Env : Type := List (String × (Int → Int → Int))
+
+def exampleEnv : Env := [("max", max), ("mod", (· % ·))]
+
+def applyPrimReader (op : String) (x : Int) (y : Int) : Reader Env Int :=
+  read >>= fun env =>
+  match env.lookup op with
+  | none => pure 0
+  | some f => pure (f x y)
+
+open Expr Prim in
+/-- info: 9 -/
+#guard_msgs in
+#eval
+  evaluateM applyPrimReader
+    (prim (other "max") (prim plus (const 5) (const 4))
+      (prim times (const 3)
+      (const 2)))
+    exampleEnv
 
 end «4.3.3. Further Effects»
 
