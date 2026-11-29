@@ -27,4 +27,15 @@ do the following:
 -/
 namespace «4.3. Example: Arithmetic in Monads».Exercises.ReadersWithFailure
 
+def ReaderOption (ρ : Type) (α : Type) : Type := ρ → Option α
+def ReaderExcept (ε : Type) (ρ : Type) (α : Type) : Type := ρ → Except ε α
+
+def ReaderOption.pure' (x : α) : ReaderOption ρ α := fun _ => pure x
+def ReaderOption.bind (x : ReaderOption ρ α) (f : α → ReaderOption ρ β) : ReaderOption ρ β :=
+  fun env => x env >>= fun ans => f ans env
+
+def ReaderExcept.pure' (x : α) : ReaderExcept ε ρ α := fun _ => pure x
+def ReaderExcept.bind (x : ReaderExcept ε ρ α) (f : α → ReaderExcept ε ρ β) : ReaderExcept ε ρ β :=
+  fun env => x env >>= fun ans => f ans env
+
 end «4.3. Example: Arithmetic in Monads».Exercises.ReadersWithFailure
