@@ -27,17 +27,6 @@ do the following:
 -/
 namespace «4.3. Example: Arithmetic in Monads».Exercises.ReadersWithFailure
 
-def ReaderOption (ρ : Type) (α : Type) : Type := ρ → Option α
-def ReaderExcept (ε : Type) (ρ : Type) (α : Type) : Type := ρ → Except ε α
-
-def ReaderOption.pure' (x : α) : ReaderOption ρ α := fun _ => pure x
-def ReaderOption.bind (x : ReaderOption ρ α) (f : α → ReaderOption ρ β) : ReaderOption ρ β :=
-  fun env => x env >>= fun ans => f ans env
-
-def ReaderExcept.pure' (x : α) : ReaderExcept ε ρ α := fun _ => pure x
-def ReaderExcept.bind (x : ReaderExcept ε ρ α) (f : α → ReaderExcept ε ρ β) : ReaderExcept ε ρ β :=
-  fun env => x env >>= fun ans => f ans env
-
 def ReaderT (m : Type → Type) (ρ : Type) (α : Type) : Type := ρ → m α
 
 def ReaderT.map [Functor m] (f : α → β) (x : ReaderT m ρ α) : ReaderT m ρ β :=
@@ -150,5 +139,56 @@ instance [Monad m] [LawfulMonad m] : LawfulMonad (ReaderT m ρ) where
   bind_map := ReaderT.bind_map
   pure_bind := ReaderT.pure_bind
   bind_assoc := ReaderT.bind_assoc
+
+def ReaderOption (ρ : Type) (α : Type) : Type := ρ → Option α
+def ReaderExcept (ε : Type) (ρ : Type) (α : Type) : Type := ρ → Except ε α
+
+def ReaderOption.read : ReaderOption ρ ρ := fun env => some env
+def ReaderExcept.read : ReaderExcept ε ρ ρ := fun env => .ok env
+
+def ReaderOption.pure (x : α) : ReaderOption ρ α := fun _ => some x
+def ReaderOption.bind (x : ReaderOption ρ α) (f : α → ReaderOption ρ β) : ReaderOption ρ β :=
+  fun env => x env >>= fun ans => f ans env
+
+def ReaderExcept.pure (x : α) : ReaderExcept ε ρ α := fun _ => .ok x
+def ReaderExcept.bind (x : ReaderExcept ε ρ α) (f : α → ReaderExcept ε ρ β) : ReaderExcept ε ρ β :=
+  fun env => x env >>= fun ans => f ans env
+
+instance : Monad (ReaderOption ρ) where
+  pure := ReaderOption.pure
+  bind := ReaderOption.bind
+
+instance : Monad (ReaderExcept ε ρ) where
+  pure := ReaderExcept.pure
+  bind := ReaderExcept.bind
+
+abbrev Env : Type := List (String × (Int → Int → Int))
+
+def applyPrimReaderOption (op : String) (x : Int) (y : Int) : ReaderOption Env Int :=
+  .read >>= fun env =>
+  match env.lookup op with
+  | none => fun _ => none
+  | some f => pure (f x y)
+
+inductive ReaderErr where
+  | NoSuchOption : String → ReaderErr
+  deriving Repr
+
+def applyPrimReaderExcept (op : String) (x : Int) (y : Int) : ReaderExcept ReaderErr Env Int :=
+  .read >>= fun env =>
+  match env.lookup op with
+  | none => fun _ => .error (.NoSuchOption op)
+  | some f => pure (f x y)
+
+theorem ReaderOption.bind_pure (x : α) (f : α → ReaderOption ρ β) :
+    bind (pure x) f = f v := sorry
+
+theorem ReaderOption.pure_bind (x : α) (f : α → ReaderOption ρ β) :
+    pure x >>= f = f x := sorry
+
+theorem ReaderT.bind_assoc [Monad m] [LawfulMonad m] (x : ReaderT m ρ α) (f : α → ReaderT m ρ β) (g : β → ReaderT m ρ γ) :
+    x >>= f >>= g = x >>= fun x => f x >>= g := by
+      funext _
+      apply LawfulMonad.bind_assoc
 
 end «4.3. Example: Arithmetic in Monads».Exercises.ReadersWithFailure
