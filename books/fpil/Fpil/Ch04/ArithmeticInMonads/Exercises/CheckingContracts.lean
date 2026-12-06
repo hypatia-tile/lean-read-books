@@ -15,7 +15,6 @@ def State (σ : Type) (α : Type) : Type := σ → σ × α
 
 def State.map (f : α → β) (s : State σ α) : State σ β :=
   fun st => let (st, a) := s st; (st, f a)
-
 instance : Functor (State σ) where
   map := State.map
 
