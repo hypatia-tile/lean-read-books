@@ -39,9 +39,16 @@ instance : Functor (Pair α) where
 section
 variable {x : α} {y : β}
 
-example : f <$> g <$> some x = f <$> (g <$> some x) := by rfl
-example : id <$> Pair.mk x y = Pair.mk x y := by rfl
-example : f <$> g <$> Pair.mk x y = (f ∘ g) <$> Pair.mk x y := by rfl
+theorem Pair.map_const : Functor.mapConst = (Functor.map : (α_1 → β) → Pair α α_1 → Pair α β) ∘ Function.const α_1 := by rfl
+theorem Pair.id_map (x : Pair α β) : id <$> x = x := rfl
+theorem Pair.comp_map : ∀ {α_1 β γ : Type} (g : α_1 → β) (h : β → γ) (x : Pair α α_1), (h ∘ g) <$> x = h <$> g <$> x := by
+  intro _ _ _ _ _ _
+  rfl
+
+instance : LawfulFunctor (Pair α) where
+  map_const := Pair.map_const
+  id_map := Pair.id_map
+  comp_map := Pair.comp_map
 
 end
 
